@@ -125,6 +125,8 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .key i.dot { width: 8px; height: 8px; border-radius: 50%; background: #f0b46a; border: 0; margin-inline: 9px; }
 .key i.vis { background: linear-gradient(90deg, rgba(240, 180, 106, 0.1), rgba(240, 180, 106, 0.25) 55%, rgba(240, 180, 106, 0.6) 55%); }
 .key i.vis10 { height: 0; border: 0; border-top: 1.5px solid rgba(240, 180, 106, 0.95); }
+.key i.ml { height: 0; border: 0; border-top: 2px solid #e4eaf4; }
+.key i.mup { border: 0; border-radius: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='12'%3E%3Cpath d='M2.7 8l3.3-3 3.3 3M16.7 8l3.3-3 3.3 3' fill='none' stroke='%23e4eaf4' stroke-width='1.3'/%3E%3C/svg%3E"); }
 .key i.moon { background: linear-gradient(90deg, var(--sky-0), rgba(214, 224, 240, 0.6)), var(--sky-0); }
 .key i.dst { width: 3px; height: 14px; border: 0; border-radius: 1px; background: #c3a6f0; margin-inline: 11px 12px; }
 .key i.full { height: 6px; border: 0; border-block: 1.5px solid #e4eaf4; border-radius: 0; background: rgba(228, 234, 244, 0.18); }
@@ -154,13 +156,13 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 </style>
 </head>
 <body>
-<canvas id="chart" aria-label="Planet calendar chart. Lines show when each planet rises, is highest and sets, night by night through the year."></canvas>
+<canvas id="chart" aria-label="Planet calendar chart. Lines show when each planet rises, is highest and sets, night by night through the year, and the Moon's too with the Moon on."></canvas>
 
 <nav class="toolbar" id="toolbar" aria-label="Chart options">
   <button type="button" class="pill" id="keybtn" aria-expanded="false" aria-controls="key">Key</button>
   <button type="button" class="pill" id="placebtn" aria-expanded="false" aria-controls="place">Dublin</button>
   <button type="button" class="pill" id="skybtn" title="See the picked night as the sky overhead">Sky</button>
-  <button type="button" class="pill toggle" id="moonbtn" aria-pressed="false">Moon</button>
+  <button type="button" class="pill toggle" id="moonbtn" aria-pressed="false" title="The Moon: when it rises, is highest and sets, its light, and the full Moons">Moon</button>
   <span class="sep" aria-hidden="true"></span>
   <button type="button" class="pill step" id="yprev" aria-label="Previous year">‹</button>
   <button type="button" class="pill toggle" data-range="year" aria-pressed="false" id="yearbtn" title="Show this calendar year, January to December">2026</button>
@@ -192,6 +194,8 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
     <li><i class="vis10"></i>Picked planet: 10° up, the line for viewing; fainter dashed lines at 20° and 30°</li>
     <li><i class="moon"></i>Moonlight, with the Moon chip on: stronger as the Moon is fuller and higher</li>
     <li><i class="full"></i>The night of the full Moon</li>
+    <li><i class="ml"></i>Silver line, with the Moon chip on: when the Moon is highest in the sky</li>
+    <li><i class="mup"></i>Silver chevrons: moonrise (pointing up) and moonset (pointing down). The Moon comes round about 50 minutes later each night, so its lines slant across the chart, a new set each month</li>
     <li><i class="dst"></i>Summer time: the times up the hour lines turn lilac and show the clock, an hour ahead of the ruler</li>
   </ul>
   <p>The chart is drawn in the place's standard time, so the lines stay smooth through the year; the bar beside the dates marks summer time, when clocks run ahead of it. Times written out (the night tag, the planet's card, the readout under the pointer) are clock times, summer time included. Lines are drawn between sunset and sunrise only. Dark enough to see a planet means the Sun at least 6° down, or full darkness for Uranus and Neptune. Tap a date on the left to pick a night (tonight is picked when the page opens). Tap a line or its name to pick that planet. Its card shows where it is at the moment under the pointer, or wherever you last tapped. Pinch or scroll to zoom, drag to move. Tapping a planet's chip in the bar steps it from drawn to picked to off, and back to drawn. Sky turns the picked night into the sky overhead: each planet flies from its place on the night's row to where it stands in the sky (tapping the date tag or the night's label does the same).</p>
@@ -432,6 +436,7 @@ function vecAt(o, jd) {
   return [o.x[i] + (o.x[i + 1] - o.x[i]) * f, o.y[i] + (o.y[i + 1] - o.y[i]) * f, o.z[i] + (o.z[i + 1] - o.z[i]) * f];
 }
 const altAt = (o, d, t) => {
+  if (o.moon) return moonAt(jdAt(d, t)).alt;
   const jd = jdAt(d, t), [x, y, z] = vecAt(o, jd), lst = lstAt(jd) * 15 * D2R;
   return Math.asin(clamp(sinLat * z + cosLat * (Math.cos(lst) * x + Math.sin(lst) * y), -1, 1)) * R2D;
 };
@@ -451,14 +456,15 @@ function crossings(o, level, dir) {
   }
   return out;
 }
-// a time for each night as unbroken stretches of [night, hour] to draw; ok(night, hour) leaves points out
-function runsOf(times, ok) {
+// a time for each night as unbroken stretches of [night, hour] to draw; ok(night, hour) leaves points out, and a jump
+// of more than `jump` hours from one night to the next starts a new stretch
+function runsOf(times, ok, jump = 1) {
   const runs = [];
   let cur = null;
   for (let d = 1; d <= N; d++) {
     const t = times[d];
     if (!(t >= T0 && t <= T1) || (ok && !ok(d, t))) { cur = null; continue; }
-    if (!cur || Math.abs(t - cur[cur.length - 1][1]) > 1) runs.push(cur = []);
+    if (!cur || Math.abs(t - cur[cur.length - 1][1]) > jump) runs.push(cur = []);
     cur.push([d, t]);
   }
   return runs.filter(r => r.length > 1);
@@ -526,7 +532,7 @@ function setRange(mode) {
   computeTwilight();
   computeObjects();
   computeFullNights();
-  MT = null; moonImg = null; visCache = null; altCache = null;
+  MT = null; moonImg = null; visCache = null; altCache = null; MOON.lines = null;
 }
 // planets switched off in the bar
 let hidden = new Set();
@@ -769,8 +775,9 @@ function draw() {
     ctx.stroke();
   }
 
-  // each planet's lines, then the one under the mouse, then the picked one on top
+  // the Moon's lines, each planet's, then the one under the mouse, then the picked one on top
   ctx.lineCap = 'round';
+  if (moonOn) drawMoonLines(lw);
   for (const o of OBJS) if (o !== sel && o !== hov && isShown(o)) drawLine(o, lw);
   if (hov && hov !== sel && isShown(hov)) drawLine(hov, lw);
   if (sel) drawLine(sel, lw);
@@ -810,7 +817,7 @@ function draw() {
   ctx.font = FONT;
   // every line is named once, about the middle of what's in view; the line under the mouse is named by the pointer
   if (hov && isShown(hov)) placeLabel(hov, hovKind, hovDay);
-  for (const o of [sel, ...OBJS]) if (o && isShown(o)) for (const kind of KINDS) {
+  for (const o of [sel, ...OBJS, moonOn && MOON]) if (o && isShown(o)) for (const kind of KINDS) {
     if (placed.some(b => b.o === o && b.kind === kind)) continue;
     const d0 = nameDay(o, kind, dA, dB);
     if (d0) placeLabel(o, kind, d0);
@@ -917,6 +924,44 @@ function moonNight(d) {
   const pct = Math.round(100 * moonAt(jdAt(d, 24)).frac);
   return ` · moon ${pct}%, ${ev.length ? ev.join(', ') : f(T0) > 0 ? 'up all night' : 'down all night'}`;
 }
+// the Moon's three lines, drawn with the Moon on, as a planet's are: highest in the sky (on the meridian, while it's up),
+// rising and setting. It comes round about 50 minutes later each night, so its lines slant across the chart, a set
+// each month. Worked out from the hourly table when first wanted.
+const MOON_HORIZON = -0.833; // its centre, allowing for refraction and its half-width (the altitude allows for parallax)
+const MOON = { id: 'Moon', color: MOON_INK, moon: true, tw: {}, lines: null };
+function moonLines() {
+  if (MOON.lines) return MOON.lines;
+  const ra = jd => { const m = moonAt(jd); return mod(Math.atan2(m.y, m.x) * R2D / 15, 24); };
+  MOON.transit = new Float64Array(N + 2).fill(NaN);
+  for (let d = 1; d <= N; d++) {
+    let t = 24;
+    for (let k = 0; k < 4; k++) t = transitHour(ra(jdAt(d, t)), d);
+    if (moonAt(jdAt(d, t)).alt > MOON_HORIZON) MOON.transit[d] = t;
+  }
+  MOON.rise = crossings(MOON, MOON_HORIZON, 1);
+  MOON.set = crossings(MOON, MOON_HORIZON, -1);
+  // its rising and setting times can shift by well over an hour from one night to the next, so only a jump of hours
+  // (round to the next month's line) breaks a line
+  return MOON.lines = Object.fromEntries(KINDS.map(k => [k, runsOf(MOON[k], atNight, 3)]));
+}
+// in silver over a thin dark edge, so they still show where the moonlight is brightest (which is where it's highest);
+// under the planets, and fainter while a planet is picked
+function drawMoonLines(lw) {
+  const lines = moonLines();
+  ctx.save();
+  ctx.globalAlpha = sel ? 0.45 : 0.9;
+  for (const edge of [true, false]) {
+    ctx.strokeStyle = edge ? 'rgba(7, 13, 26, 0.6)' : MOON_INK;
+    for (const kind of KINDS) {
+      ctx.lineWidth = (kind === 'transit' ? 1.5 : 1.1) * lw + (edge ? 1.6 : 0);
+      ctx.beginPath();
+      if (kind === 'transit') for (const r of lines[kind]) r.forEach(([d, t], i) => (i ? ctx.lineTo(X(t), Y(d + 0.5)) : ctx.moveTo(X(t), Y(d + 0.5))));
+      else chevrons(lines[kind], kind === 'rise' ? -1 : 1, 1.1, 16); // spaced out: along a line this flat, close ones run together into a zigzag
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 // the picked planet's altitude lines: 10° (the viewing threshold) solid, 20° and 30° dashed, on the rising side and
 // the setting side. They show only while the sky is dark enough to see it, each stretch labelled at its middle.
 const ALT_LINES = [
@@ -999,8 +1044,8 @@ function drawLine(o, lw) {
   }
 }
 // chevrons spaced evenly along a line on screen, each pointing up (dir -1) or down (dir 1), added to the current path
-function chevrons(runs, dir, k) {
-  const gap = 9 * k, w = 3 * k, h = 1.6 * k * dir;
+function chevrons(runs, dir, k, gap = 9 * k) {
+  const w = 3 * k, h = 1.6 * k * dir;
   for (const r of runs) {
     let px = 0, py = 0, next = gap / 2;
     r.forEach(([d, t], i) => {
@@ -1113,11 +1158,11 @@ function drawRulers() {
 
 
 // ---------- picking ----------
-// the planet whose label or line is at a point: { o, kind, d, t }
+// the planet whose label or line is at a point: { o, kind, d, t } (the Moon's lines and labels aren't picked)
 function pick(px, py, radius) {
   for (let i = placed.length - 1; i >= 0; i--) {
     const b = placed[i];
-    if (b.o && px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2) return { o: b.o, kind: b.kind, d: b.d, t: lineAt(b.o, b.kind, b.d) ?? 24 };
+    if (b.o && !b.o.moon && px >= b.x - 2 && px <= b.x + b.w + 2 && py >= b.y - 2 && py <= b.y + b.h + 2) return { o: b.o, kind: b.kind, d: b.d, t: lineAt(b.o, b.kind, b.d) ?? 24 };
   }
   let best = null, bd = radius;
   for (const o of OBJS) {
@@ -1797,7 +1842,7 @@ refreshObjs();
 
 window.addEventListener('resize', resize);
 resize();
-document.fonts?.ready.then(() => { for (const o of OBJS) o.tw = {}; redraw(); });
+document.fonts?.ready.then(() => { for (const o of [...OBJS, MOON]) o.tw = {}; redraw(); });
 })();
 </script>
 </body>
