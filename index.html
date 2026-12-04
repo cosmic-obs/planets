@@ -47,6 +47,16 @@ body.morphing #chart { pointer-events: none; }
 #chart { position: fixed; inset: 0; display: block; touch-action: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cg stroke='%23070d1a' stroke-opacity='0.85' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1v6M12 17v6M1 12h6M17 12h6'/%3E%3C/g%3E%3Cg stroke='%23ffffff' stroke-width='1.25'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1v6M12 17v6M1 12h6M17 12h6'/%3E%3C/g%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1' fill='%23ffffff' stroke='%23070d1a' stroke-width='0.6'/%3E%3C/svg%3E") 12 12, crosshair; -webkit-user-select: none; user-select: none; }
 #chart.on-line { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cg stroke='%23070d1a' stroke-opacity='0.85' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1v6M12 17v6M1 12h6M17 12h6'/%3E%3C/g%3E%3Cg stroke='%235fd0dc' stroke-width='1.25'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1v6M12 17v6M1 12h6M17 12h6'/%3E%3C/g%3E%3C/g%3E%3Ccircle cx='12' cy='12' r='1' fill='%235fd0dc' stroke='%23070d1a' stroke-width='0.6'/%3E%3C/svg%3E") 12 12, crosshair; }
 #chart.dragging { cursor: grabbing; }
+/* now: a dot on tonight's row at the current time, with a ring pulsing out from it; hollow while it waits at the start
+   of the row through the day, when the time is off the chart. Placed by script; the canvas never has to redraw for it */
+.nowmark { position: fixed; z-index: 1; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transition: opacity 0.3s; }
+.nowmark::before, .nowmark::after { content: ''; position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; }
+.nowmark::before { background: #ff5c7a; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(7, 13, 26, 0.7), 0 0 10px 2px rgba(255, 92, 122, 0.7); }
+.nowmark.waiting::before { background: var(--bg); border-color: #ff5c7a; }
+.nowmark::after { border: 2.5px solid #ff5c7a; animation: nowpulse 2s ease-out infinite; }
+@keyframes nowpulse { 0% { transform: scale(1); opacity: 1; } 60% { opacity: 0.55; } 100% { transform: scale(3.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .nowmark::after { animation: none; transform: scale(1.8); opacity: 0.5; } }
+body.morphing .nowmark { opacity: 0; }
 
 .pill, .zbtn {
   background: var(--panel); border: 1px solid var(--line); cursor: pointer;
@@ -125,6 +135,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .key i.dot { width: 8px; height: 8px; border-radius: 50%; background: #f0b46a; border: 0; margin-inline: 9px; }
 .key i.vis { background: linear-gradient(90deg, rgba(240, 180, 106, 0.1), rgba(240, 180, 106, 0.25) 55%, rgba(240, 180, 106, 0.6) 55%); }
 .key i.vis10 { height: 0; border: 0; border-top: 1.5px solid rgba(240, 180, 106, 0.95); }
+.key i.nowk { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; background: #ff5c7a; border: 1.5px solid #fff; margin-inline: 8px; }
 .key i.ml { height: 0; border: 0; border-top: 2px solid #e4eaf4; }
 .key i.mup { border: 0; border-radius: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='12'%3E%3Cpath d='M2.7 8l3.3-3 3.3 3M16.7 8l3.3-3 3.3 3' fill='none' stroke='%23e4eaf4' stroke-width='1.3'/%3E%3C/svg%3E"); }
 .key i.moon { background: linear-gradient(90deg, var(--sky-0), rgba(214, 224, 240, 0.6)), var(--sky-0); }
@@ -157,6 +168,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 </head>
 <body>
 <canvas id="chart" aria-label="Planet calendar chart. Lines show when each planet rises, is highest and sets, night by night through the year, and the Moon's too with the Moon on."></canvas>
+<div class="nowmark" id="nowmark" hidden aria-hidden="true"></div>
 
 <nav class="toolbar" id="toolbar" aria-label="Chart options">
   <button type="button" class="pill" id="keybtn" aria-expanded="false" aria-controls="key">Key</button>
@@ -194,11 +206,12 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
     <li><i class="vis10"></i>Picked planet: 10° up, the line for viewing; fainter dashed lines at 20° and 30°</li>
     <li><i class="moon"></i>Moonlight, with the Moon chip on: stronger as the Moon is fuller and higher</li>
     <li><i class="full"></i>The night of the full Moon</li>
-    <li><i class="ml"></i>Silver line, with the Moon chip on: when the Moon is highest in the sky</li>
+    <li><i class="ml"></i>Silver line, with the Moon chip on: when the Moon is highest in the sky. Its lines carry on faintly through the daylight</li>
     <li><i class="mup"></i>Silver chevrons: moonrise (pointing up) and moonset (pointing down). The Moon comes round about 50 minutes later each night, so its lines slant across the chart, a new set each month</li>
+    <li><i class="nowk"></i>Now: pulsing on tonight's row at the current time. Through the day, when that's off the chart, it waits hollow at the start of tonight's row</li>
     <li><i class="dst"></i>Summer time: the times up the hour lines turn lilac and show the clock, an hour ahead of the ruler</li>
   </ul>
-  <p>The chart is drawn in the place's standard time, so the lines stay smooth through the year; the bar beside the dates marks summer time, when clocks run ahead of it. Times written out (the night tag, the planet's card, the readout under the pointer) are clock times, summer time included. Lines are drawn between sunset and sunrise only. Dark enough to see a planet means the Sun at least 6° down, or full darkness for Uranus and Neptune. Tap a date on the left to pick a night (tonight is picked when the page opens). Tap a line or its name to pick that planet. Its card shows where it is at the moment under the pointer, or wherever you last tapped. Pinch or scroll to zoom, drag to move. Tapping a planet's chip in the bar steps it from drawn to picked to off, and back to drawn. Sky turns the picked night into the sky overhead: each planet flies from its place on the night's row to where it stands in the sky (tapping the date tag or the night's label does the same).</p>
+  <p>The chart is drawn in the place's standard time, so the lines stay smooth through the year; the bar beside the dates marks summer time, when clocks run ahead of it. Times written out (the night tag, the planet's card, the readout under the pointer) are clock times, summer time included. A planet's lines are drawn between sunset and sunrise only. Dark enough to see a planet means the Sun at least 6° down, or full darkness for Uranus and Neptune. Tap a date on the left to pick a night (tonight is picked when the page opens). Tap a line or its name to pick that planet. Its card shows where it is at the moment under the pointer, or wherever you last tapped. Pinch or scroll to zoom, drag to move. Tapping a planet's chip in the bar steps it from drawn to picked to off, and back to drawn. Sky turns the picked night into the sky overhead: each planet flies from its place on the night's row to where it stands in the sky (tapping the date tag or the night's label does the same).</p>
 </section>
 
 <section class="panel dialog place" id="place" hidden>
@@ -861,7 +874,23 @@ function draw() {
 
   drawRulers();
   if (morph) drawMorph();
+  placeNow();
 }
+// now on the chart: the night in progress, at the current time. Through the day, when that's off the chart (after 9 am
+// and before 4 pm, standard time), it waits just inside the start of tonight's row.
+function nowSpot() {
+  const u = (Date.now() - START) / 3.6e6 + STD, d = Math.floor((u - T0) / 24) + 1, t = u - (d - 1) * 24;
+  return t <= T1 ? { d, x: X(t), waiting: false } : { d: d + 1, x: X(T0) + 7, waiting: true };
+}
+function placeNow() {
+  const el = document.getElementById('nowmark'), n = nowSpot(), y = Y(n.d + 0.5);
+  const show = n.d >= 1 && n.d <= N && n.x >= plot.x && n.x <= plot.x + plot.w && y >= plot.y && y <= plot.y + plot.h;
+  el.hidden = !show;
+  if (!show) return;
+  el.style.transform = `translate(${n.x}px, ${y}px)`;
+  el.classList.toggle('waiting', n.waiting);
+}
+setInterval(placeNow, 10000);
 // ---------- the picked planet's visibility through the year ----------
 // in view: at least 10° up with the sky dark enough to see it (the Sun 6° down for the five bright planets; full
 // darkness for Uranus and Neptune, which want binoculars)
@@ -940,26 +969,37 @@ function moonLines() {
   }
   MOON.rise = crossings(MOON, MOON_HORIZON, 1);
   MOON.set = crossings(MOON, MOON_HORIZON, -1);
-  // its rising and setting times can shift by well over an hour from one night to the next, so only a jump of hours
-  // (round to the next month's line) breaks a line
-  return MOON.lines = Object.fromEntries(KINDS.map(k => [k, runsOf(MOON[k], atNight, 3)]));
+  // unlike a planet's, they run on through the daylight. Its rising and setting times can shift by well over an hour
+  // from one night to the next, so only a jump of hours (round to the next month's line) breaks a line
+  return MOON.lines = Object.fromEntries(KINDS.map(k => [k, runsOf(MOON[k], null, 3)]));
 }
-// in silver over a thin dark edge, so they still show where the moonlight is brightest (which is where it's highest);
-// under the planets, and fainter while a planet is picked
+// at night, in silver over a thin dark edge, so they still show where the moonlight is brightest (which is where it's
+// highest); in daylight, washed out to a faint grey. Under the planets, and fainter while a planet is picked.
 function drawMoonLines(lw) {
-  const lines = moonLines();
-  ctx.save();
-  ctx.globalAlpha = sel ? 0.45 : 0.9;
-  for (const edge of [true, false]) {
-    ctx.strokeStyle = edge ? 'rgba(7, 13, 26, 0.6)' : MOON_INK;
+  const lines = moonLines(), dA = Math.max(1, Math.floor(dOfY(plot.y))), dB = Math.min(N, Math.ceil(dOfY(plot.y + plot.h)));
+  const stroke = (color, extra) => {
+    ctx.strokeStyle = color;
     for (const kind of KINDS) {
-      ctx.lineWidth = (kind === 'transit' ? 1.5 : 1.1) * lw + (edge ? 1.6 : 0);
+      ctx.lineWidth = (kind === 'transit' ? 1.5 : 1.1) * lw + extra;
       ctx.beginPath();
       if (kind === 'transit') for (const r of lines[kind]) r.forEach(([d, t], i) => (i ? ctx.lineTo(X(t), Y(d + 0.5)) : ctx.moveTo(X(t), Y(d + 0.5))));
       else chevrons(lines[kind], kind === 'rise' ? -1 : 1, 1.1, 16); // spaced out: along a line this flat, close ones run together into a zigzag
       ctx.stroke();
     }
+  };
+  ctx.save();
+  ctx.globalAlpha = sel ? 0.5 : 1;
+  stroke('rgba(110, 122, 146, 0.45)', 0); // the whole line, faint: all that shows in daylight, and covered at night
+  // then the night, sunset to sunrise on each row, in full
+  ctx.beginPath();
+  for (let d = dA; d <= dB; d++) {
+    const c = CROSS[0][d];
+    if (c) ctx.rect(X(Math.max(T0, c[0])), Y(d), X(Math.min(T1, c[1])) - X(Math.max(T0, c[0])), ky() + 0.5);
   }
+  ctx.clip();
+  ctx.globalAlpha = sel ? 0.45 : 0.9;
+  stroke('rgba(7, 13, 26, 0.6)', 1.6);
+  stroke(MOON_INK, 0);
   ctx.restore();
 }
 // the picked planet's altitude lines: 10° (the viewing threshold) solid, 20° and 30° dashed, on the rising side and
